@@ -1,9 +1,15 @@
 // Движок: острова-залы, перелёты камеры, выноски, клавиши и подстройка качества.
-// Основа из заготовки krasivye-saity, рендер заменён на мультяшный.
+// Основа из заготовки krasivye-saity, рендер и переходы свои.
 import * as THREE from 'three'
 import { createRenderer, createBackdrop, createLights } from './gfx.js'
+import { createPost } from './post.js'
+import { wind, pixels } from './life.js'
+import { revealable, createReveal, createStream } from './motion.js'
 import { createUI } from './ui.js'
 import { ease, V } from './kit.js'
+import { sfx, sound } from './sound.js'
+
+const DAYLIGHT = { key: '#ffd9ac', ki: 2.5, sky: '#b9c8f5', ground: '#39325c', hi: 1.1 }
 
 export async function createSite(build) {
   // шрифт нужен до того, как на 3D-деталях рисуются надписи
@@ -20,10 +26,15 @@ export async function createSite(build) {
   scene.add(backdrop.mesh)
   const lights = createLights(scene)
   const camera = new THREE.PerspectiveCamera(24, 16 / 9, 2, 260)
+  const post = createPost(renderer)
 
   // ── главы ──
   let now = 0
   let view = null
+  let shake = 0
+  let drift = 0 // после перелёта камера ещё немного подплывает
+  let nudge = 0 // лёгкий наезд на каждом шаге
+  let focus = 40
   const timers = []
   const later = (d, f) => timers.push({ at: now + d, f })
   const ui = createUI({ go: (v) => go(v), act: (name, el) => view.act?.(name, el) })
@@ -32,6 +43,8 @@ export async function createSite(build) {
     go: (v, d) => go(v, d),
     next: () => step(1),
     reframe: (spec) => startFlight(goal(view, spec), 1.1, false, view.st),
+    shake: (power = 0.25) => (shake = Math.max(shake, power)),
+    nudge: () => (nudge = 1),
     is: (id) => view?.id === id,
     get now() { return now },
   }
@@ -44,6 +57,9 @@ export async function createSite(build) {
   const STEP = 40
   stations.forEach((s, i) => { s.root.position.x = i * STEP; scene.add(s.root) })
   ui.setNav(chapters)
+  revealable(scene)
+  const reveal = createReveal()
+  const stream = createStream(scene)
 
   const col = (c) => new THREE.Color(c)
   const colors = (p) => ({ top: col(p.top), bot: col(p.bot), glow: col(p.glow) })
@@ -81,7 +97,28 @@ export async function createSite(build) {
     from.leave?.(to)
     view = to
     ui.setView(to, to.ch)
-    startFlight(goal(to), dur ?? (far ? 2.2 : 1.25), far, from.st)
+    const time = dur ?? (far ? 2.5 : 1.25)
+    startFlight(goal(to), time, far, from.st)
+    if (far && time > 0.1) {
+      const a = from.st.root.position, b = to.st.root.position
+      flight.dir = Math.sign(b.x - a.x)
+      reveal.start(b.x, a.x, { delay: time * 0.3 })
+      stream.start(V(a.x, 2.4, 2), V(b.x, 2.4, 1))
+      if (to.ch !== from.ch) ui.chapter(to.ch)
+      drift = 1
+    } else {
+      reveal.stop()
+      stream.stop()
+      drift = 0
+      ui.chapter(null)
+    }
+    sound.mood(to.id === 'igra' ? 'game' : 'calm')
+    if (time > 0.1) {
+      if (far) {
+        sfx.flight(time)
+        if (to.ch !== from.ch && to.ch.num) sfx.chapter()
+      } else sfx.turn()
+    }
     to.enter?.(from)
   }
 
@@ -91,14 +128,27 @@ export async function createSite(build) {
   addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return
     if (e.target.closest?.('button') && (e.key === ' ' || e.key === 'Enter')) return
-    if (e.key === 'PageDown') { e.preventDefault(); view.space ? view.space() : next() } // кликер: сначала шаги слайда
+    // в игре удержание клавиши не считается за много нажатий
+    if (e.repeat && view.noRepeat) return e.preventDefault()
+    // открытая справка: кликер и пробел сначала закрывают её, чтобы не проскочить шаг
+    if (ui.infoOpen && [' ', 'PageDown', 'Enter', 'Escape'].includes(e.key)) { e.preventDefault(); ui.info(false) }
+    else if (e.code === 'KeyE') post.on = !post.on
+    else if (e.code === 'KeyI') ui.info()
+    else if (e.code === 'KeyM') sound.toggle('music')
+    else if (e.code === 'KeyN') sound.toggle('fx')
+    else if (e.key === 'PageDown') { e.preventDefault(); view.space ? view.space() : next() } // кликер: сначала шаги слайда
     else if (e.key === 'ArrowRight') { e.preventDefault(); next() }
     else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); step(-1) }
     else if (e.key === ' ') { e.preventDefault(); view.space ? view.space() : next() }
     else if (e.code === 'KeyF') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()
-    else if (e.code === 'KeyB') document.documentElement.classList.toggle('black')
+    else if (e.code === 'KeyB') sound.duck(document.documentElement.classList.toggle('black'))
   })
-  canvas.addEventListener('pointerdown', (e) => { pointer.down = { x: e.clientX, y: e.clientY, az: pointer.az, el: pointer.el }; canvas.setPointerCapture(e.pointerId) })
+  canvas.addEventListener('pointerdown', (e) => {
+    if (ui.infoOpen) return ui.info(false)
+    if (view.tap) return view.tap()
+    pointer.down = { x: e.clientX, y: e.clientY, az: pointer.az, el: pointer.el }
+    canvas.setPointerCapture(e.pointerId)
+  })
   canvas.addEventListener('pointerup', () => (pointer.down = null))
   canvas.addEventListener('pointercancel', () => (pointer.down = null))
   addEventListener('pointermove', (e) => {
@@ -116,6 +166,9 @@ export async function createSite(build) {
     const dpr = Math.min(devicePixelRatio || 1, 2, Math.sqrt(4.2e6 / (W * H))) * quality
     renderer.setPixelRatio(dpr)
     renderer.setSize(W, H, false)
+    post.resize()
+    pixels.value = H * dpr
+    stream.pixels = H * dpr
     backdrop.uniforms.uAspect.value = W / H
   }
   addEventListener('resize', resize)
@@ -127,15 +180,27 @@ export async function createSite(build) {
     const portrait = isPortrait()
     const cover = view === ORDER[0]
     const fit = portrait ? (cover ? view.cam.phoneFit ?? 2 : view.cam.phoneFit ?? 2.2) * (0.462 / a) : a < 1.78 ? (1.78 / a) ** 0.88 : 1
-    const d = cam.dist * fit
-    const az = cam.az + pointer.az - pointer.sx * 0.028 + Math.sin(now * 0.16) * 0.035
-    const el = cam.el + pointer.el + pointer.sy * 0.016
+    const d = cam.dist * fit * (1 + drift * 0.07 - Math.sin(Math.PI * nudge) * 0.022)
+    // камера всё время медленно «дышит»
+    const az = cam.az + pointer.az - pointer.sx * 0.028 + Math.sin(now * 0.16) * 0.045
+    const el = cam.el + pointer.el + pointer.sy * 0.016 + Math.sin(now * 0.11) * 0.008
     camera.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(d).add(cam.target)
+    // в перелёте камера кренится в сторону движения и чуть раскрывает объектив
+    const arc = flight?.far ? Math.sin(Math.PI * Math.min(1, flight.t)) : 0
+    const roll = arc * 0.055 * (flight?.dir || 0)
+    camera.up.set(Math.sin(roll), Math.cos(roll), 0)
+    camera.fov = 24 + arc * 5
     camera.lookAt(cam.target)
+    if (shake > 0.002) {
+      camera.position.x += (Math.random() - 0.5) * shake
+      camera.position.y += (Math.random() - 0.5) * shake
+    }
+    focus = d
+    backdrop.uniforms.uPan.value = az * 3 + cam.target.x * 0.045
     camera.aspect = a
     camera.far = Math.max(260, d * 2.4)
     const side = view.cam.side ?? 0.165
-    camera.setViewOffset(W, H, portrait ? 0 : -side * W, portrait ? (cover ? 0.17 : 0.2) * H : 0, W, H)
+    camera.setViewOffset(W, H, portrait ? 0 : -side * W, portrait ? (view.cam.lift ?? (cover ? 0.17 : 0.2)) * H : 0, W, H)
     backdrop.uniforms.uSpot.value.set(portrait ? 0.5 : 0.5 + side, portrait ? 0.7 : 0.52)
   }
 
@@ -165,6 +230,8 @@ export async function createSite(build) {
     const dt = Math.min(0.05, Math.max(0, real))
     last = ms
     now += dt
+    wind.value = now
+    shake *= Math.exp(-dt * 7)
     for (let i = timers.length - 1; i >= 0; i--) if (timers[i].at <= now) timers.splice(i, 1)[0].f()
 
     pointer.sx += (pointer.x - pointer.sx) * Math.min(1, dt * 3)
@@ -172,21 +239,27 @@ export async function createSite(build) {
 
     let lightSt = view.st
     let tone = toneOf(view)
+    nudge = Math.max(0, nudge - dt * 1.3)
     if (flight) {
       flight.t += dt / flight.dur
-      const k = ease(Math.min(1, flight.t))
+      const u = Math.min(1, flight.t)
+      // дальний перелёт разгоняется и тормозит особенно плавно
+      const k = flight.far ? u * u * u * (u * (u * 6 - 15) + 10) : ease(u)
       const { from, to } = flight
       const arc = flight.far ? Math.sin(Math.PI * k) : 0
       cam.target.lerpVectors(from.target, to.target, k)
-      cam.dist = from.dist + (to.dist - from.dist) * k + arc * 18
-      cam.az = from.az + (to.az - from.az) * k - arc * 0.25
-      cam.el = from.el + (to.el - from.el) * k + arc * 0.2
+      cam.dist = from.dist + (to.dist - from.dist) * k + arc * 13
+      cam.az = from.az + (to.az - from.az) * k - arc * 0.3 * (flight.dir || 1)
+      cam.el = from.el + (to.el - from.el) * k + arc * 0.17
       const P = palOf(view)
       for (const key of Object.keys(pal)) pal[key].lerpColors(flight.pal[key], P[key], k)
       if (k < 0.5) { lightSt = flight.fromSt; tone = flight.tone || tone }
-      if (flight.far && flight.t > 0.82) document.documentElement.classList.remove('flying')
-      if (flight.t >= 1) { flight = null; document.documentElement.classList.remove('flying') }
+      if (flight.far) stream.update(flight.t, now)
+      if (flight.far && flight.t > 0.9) document.documentElement.classList.remove('flying')
+      if (flight.t >= 1) { flight = null; stream.stop(); document.documentElement.classList.remove('flying') }
     }
+    drift *= Math.exp(-dt * (flight ? 0 : 0.85))
+    reveal.update(dt)
     if (document.documentElement.dataset.tone !== tone) document.documentElement.dataset.tone = tone
     for (const s of stations) {
       s.root.visible = s === view.st || Boolean(flight?.far && s === flight.fromSt)
@@ -195,6 +268,7 @@ export async function createSite(build) {
     view.tick?.(dt)
 
     lights.focus(center.copy(lightSt.center).add(lightSt.root.position), lightSt.sun)
+    lights.mix((view.pal || view.st.pal).light || DAYLIGHT, Math.min(1, dt * 2.5))
     backdrop.uniforms.uTop.value.copy(pal.top)
     backdrop.uniforms.uBot.value.copy(pal.bot)
     backdrop.uniforms.uGlow.value.copy(pal.glow)
@@ -204,28 +278,46 @@ export async function createSite(build) {
     camera.updateMatrixWorld()
     scene.updateMatrixWorld()
     ui.drawTags(tagList())
-    renderer.render(scene, camera)
+    post.render(scene, camera, { focus, rush: flight?.far ? Math.sin(Math.PI * Math.min(1, flight.t)) : 0, center: backdrop.uniforms.uSpot.value })
 
-    // слабый компьютер — понижаем разрешение
+    // слабый компьютер — сначала понижаем разрешение, потом выключаем эффекты
     if (real < 0.2 && document.visibilityState === 'visible') { frames++; if (real > 0.028) slow++ }
-    if (frames >= 150) { if (slow > 90 && quality > 0.58) { quality -= 0.14; resize() } frames = slow = 0 }
+    if (frames >= 150) {
+      if (slow > 90) {
+        if (quality > 0.7) { quality -= 0.14; resize() }
+        else if (post.on) post.on = false
+        else if (quality > 0.58) { quality -= 0.14; resize() }
+      }
+      frames = slow = 0
+    }
   }
 
+  // шейдеры собираются заранее для обоих способов вывода
+  renderer.setRenderTarget(post.target)
   renderer.compile(scene, camera)
+  renderer.setRenderTarget(null)
   ui.setView(view, view.ch)
   // адрес с #id открывает сразу нужный экран
   const asked = location.hash.slice(1)
   if (byId[asked]) go(asked, 0.01)
   else {
-    cam.dist *= 1.35
-    cam.az -= 0.45
-    startFlight(goal(view), 1.7, false, view.st)
+    // открытие: парк собирается, камера подлетает
+    cam.dist *= 1.5
+    cam.az -= 0.7
+    cam.el += 0.16
+    startFlight(goal(view), 3.2, false, view.st)
+    reveal.start(view.st.root.position.x, null, { delay: 0.2, dur: 2.6 })
   }
-  requestAnimationFrame((ms) => { last = ms; frame(ms); document.querySelector('#loading').classList.add('done') })
+  requestAnimationFrame((ms) => {
+    last = ms
+    frame(ms)
+    document.querySelector('#loading').classList.add('done')
+    document.documentElement.classList.add('ready')
+  })
 
   // для инструментов проверки (tools/check.mjs, tools/shot.mjs)
   window.__app = {
     go, order: ORDER.map((v) => v.id), act: (n, el) => view.act?.(n, el), space: () => view.space?.(),
-    get view() { return view.id }, renderer,
+    get view() { return view.id }, renderer, post, state: () => view.debug?.(), sound,
   }
 }

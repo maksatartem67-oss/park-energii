@@ -3,6 +3,9 @@ import * as THREE from 'three'
 import { V, C, INK, put, box, ball, cyl, cone, torus, group, limb, tube, sign, island, tree, flag, person, battery, bubble, label, tweens, sparks, rng, ease, back } from '../kit.js'
 import { ferris, basket } from '../park.js'
 import { glow, bush, flowers, fence, rocks, cloudSea, bake } from '../scenery.js'
+import { dress } from '../life.js'
+import { pulse } from '../motion.js'
+import { sfx } from '../sound.js'
 
 // сумма по кругу: 2 CO₂, 1 АТФ, 4 пары водорода (стр. 177–178, рис. 101)
 const STEPS = [
@@ -55,7 +58,7 @@ function chamber(parent, a = 9.2, b = 5.8) {
   const ring = (k, n = 160) => Array.from({ length: n }, (_, i) => at(i / n, k))
 
   const shape = new THREE.Shape(ring(1).map((p) => new THREE.Vector2(p.x, p.y)))
-  put(g, new THREE.ExtrudeGeometry(shape, { depth: 0.4, bevelEnabled: false }), '#ffdfa6', 0, 0, -0.55, 0)
+  put(g, new THREE.ExtrudeGeometry(shape, { depth: 0.4, bevelEnabled: false }), '#5a4466', 0, 0, -0.55, 0)
   tube(g, ring(1.01).map((p) => p.setZ(0.1)), 0.42, C.orange, { closed: true, seg: 320, w: 0.06 })
 
   const folds = [[0.02, 1], [0.11, 0.8], [0.2, 0.45], [0.3, 0.45], [0.39, 0.8], [0.48, 1], [0.57, 0.85], [0.68, 0.6], [0.82, 0.6], [0.93, 0.85]]
@@ -108,6 +111,7 @@ export default function krebs(ctx) {
   bake(deco)
 
   const sea = cloudSea(root, 12, -4.4, 15, 21)
+  const alive = dress(root, 9.4, 12, { skip: (x, z) => Math.hypot(x, z - 0.3) < 2.9 })
 
   const wheel = ferris(root, { R: 4.2, n: 6, y: 5.5 })
   // кабинки вынесены вперёд, чтобы обод не закрывал пассажира
@@ -197,6 +201,7 @@ export default function krebs(ctx) {
 
   const tw = tweens()
   const fx = sparks(root, 80)
+  const wave = pulse(root, 8.6)
   let step = 0, angle = 0
 
   // светящийся след за летящими деталями
@@ -269,8 +274,11 @@ export default function krebs(ctx) {
     tw.clear()
     fx.clear()
     settle(step)
+    wave.fire()
+    ctx.nudge()
     const prev = STEPS[step]
     step++
+    sfx.step('krebs', step)
     const S = STEPS[step]
     const turn = (from, to, dur, done) => tw.add(dur, (k) => (angle = from + (to - from) * ease(k)), { done })
 
@@ -323,11 +331,13 @@ export default function krebs(ctx) {
     root,
     sun: V(-8, 16, 13),
     center: V(0, 2, 0),
-    pal: { top: '#6a6fd8', bot: '#ffc2b0', glow: '#fff0cc' },
+    pal: { top: '#10133a', bot: '#47488c', glow: '#bd93c4' },
     update(t, dt) {
       tw.update(dt)
       fx.update(dt)
+      wave.update(dt)
       sea(t)
+      alive(t)
       wheel.set((angle * Math.PI) / 180, t)
       arrow.rotation.z -= dt * 0.55
       ringAt.scale.setScalar(1 + Math.sin(t * 3) * 0.04)

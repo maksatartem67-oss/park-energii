@@ -1,7 +1,8 @@
 // Красота вокруг: огни, гирлянды, облака, летающие островки, пруд с водопадом, воздушный шар.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { V, C, put, box, ball, cyl, cone, torus, group, limb, tube, toon, cloud, tree, flag, rng } from './kit.js'
+import { V, C, put, box, ball, cyl, cone, torus, group, limb, tube, toon, cloud, tree, pine, rng } from './kit.js'
+import { revealParts } from './motion.js'
 
 // ── свечение ──
 let halo
@@ -21,6 +22,7 @@ function haloTex() {
 }
 export function glow(parent, color, size, x = 0, y = 0, z = 0, opacity = 0.8) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex(), color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending }))
+  s.material.color.multiplyScalar(1.15)
   s.scale.setScalar(size)
   s.position.set(x, y, z)
   parent.add(s)
@@ -30,17 +32,18 @@ export function glow(parent, color, size, x = 0, y = 0, z = 0, opacity = 0.8) {
 const sagPoint = (a, b, k, sag) => a.clone().lerp(b, k).add(V(0, -Math.sin(Math.PI * k) * sag, 0))
 
 // гирлянда лампочек; возвращает функцию мигания
-export function lamps(parent, a, b, { n = 12, sag = 0.6, colors = ['#ffe27a', '#ff9d7a', '#9ee7ff'] } = {}) {
-  tube(parent, Array.from({ length: 12 }, (_, i) => sagPoint(a, b, i / 11, sag)), 0.025, '#3a2c55', { seg: 40, w: 0 })
+export function lamps(parent, a, b, { n = 12, sag = 0.6, colors = ['#ffd08a', '#ffe2b4'] } = {}) {
+  tube(parent, Array.from({ length: 12 }, (_, i) => sagPoint(a, b, i / 11, sag)), 0.02, '#1a2038', { seg: 40, w: 0 })
   const bulbs = Array.from({ length: n }, (_, i) => {
     const p = sagPoint(a, b, (i + 0.5) / n, sag)
     const color = colors[i % colors.length]
-    const m = new THREE.Mesh(ball(0.11, 10, 8), new THREE.MeshBasicMaterial({ color }))
-    m.position.copy(p).y -= 0.1
+    const m = new THREE.Mesh(ball(0.075, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(2.4) }))
+    m.position.copy(p).y -= 0.08
     parent.add(m)
-    return glow(parent, color, 0.85, p.x, p.y - 0.1, p.z)
+    return glow(parent, color, 0.7, p.x, p.y - 0.08, p.z)
   })
-  return (t) => bulbs.forEach((g, i) => (g.material.opacity = 0.45 + 0.5 * Math.max(0, Math.sin(t * 3 - i * 0.9))))
+  // свет медленно перебегает по гирлянде
+  return (t) => bulbs.forEach((g, i) => (g.material.opacity = 0.3 + 0.35 * Math.max(0, Math.sin(t * 1.8 - i * 0.55))))
 }
 
 // треугольные флажки на верёвке
@@ -66,14 +69,13 @@ export function bush(parent, x, z, s = 1, color = C.leaf) {
 
 export function flowers(parent, x, z, seed = 1, n = 9) {
   const r = rng(seed)
-  const cols = [C.yellow, C.white, C.pink, '#ff9de2', C.orange]
+  const cols = [C.cream, '#c9c4ee', '#e9cf9a']
   const main = cols[seed % cols.length]
   for (let i = 0; i < n; i++) {
     const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 0.75
     const px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d
-    put(parent, cyl(0.02, 0.02, 0.22, 6), C.leaf, px, 0.11, pz, 0)
-    put(parent, ball(0.1, 8, 6), main, px, 0.26, pz, 0.025)
-    put(parent, ball(0.04, 6, 5), C.yellow, px, 0.34, pz + 0.04, 0)
+    put(parent, cyl(0.016, 0.016, 0.2, 6), C.leaf, px, 0.1, pz, 0)
+    put(parent, ball(0.06, 8, 6), main, px, 0.22, pz, 0.016)
   }
 }
 
@@ -81,11 +83,11 @@ export function fence(parent, r, from, to, step = 0.11) {
   const pts = []
   for (let a = from; a <= to; a += step) {
     const x = Math.sin(a) * r, z = Math.cos(a) * r
-    put(parent, cyl(0.06, 0.07, 0.62, 8), C.white, x, 0.31, z, 0.025)
-    put(parent, ball(0.1, 10, 8), C.red, x, 0.66, z, 0.025)
+    put(parent, cyl(0.035, 0.045, 0.58, 8), '#c3cbe0', x, 0.29, z, 0.02)
+    put(parent, ball(0.055, 10, 8), '#efbe4a', x, 0.6, z, 0.016)
     pts.push(V(x, 0.42, z))
   }
-  if (pts.length > 2) tube(parent, pts, 0.04, C.white, { seg: pts.length * 3, w: 0.02 })
+  if (pts.length > 2) tube(parent, pts, 0.025, '#c3cbe0', { seg: pts.length * 3, w: 0.014 })
 }
 
 // камни под островом
@@ -95,7 +97,7 @@ export function rocks(parent, r, seed = 3) {
   for (let i = 0; i < 18; i++) {
     const a = (i / 18) * Math.PI * 2 + rand() * 0.2
     const d = r - 1.4 - rand() * 2.2
-    const m = put(parent, geo, i % 3 ? '#a86d47' : '#8d5740', Math.sin(a) * d, -1.7 - rand() * 1.4, Math.cos(a) * d, 0.06)
+    const m = put(parent, geo, i % 3 ? '#6e5560' : '#58455a', Math.sin(a) * d, -1.7 - rand() * 1.4, Math.cos(a) * d, 0.06)
     const s = 0.5 + rand() * 0.7
     m.scale.set(s, s * (1 + rand() * 0.8), s)
     m.rotation.set(rand(), rand() * 3, rand())
@@ -122,11 +124,44 @@ export function cloudSea(parent, r, y, n = 16, seed = 8) {
 export function islet(parent, x, y, z, s = 1) {
   const g = group(parent, x, y, z)
   g.scale.setScalar(s)
-  put(g, cyl(2.1, 1.95, 0.4, 32), C.green, 0, -0.2, 0, 0.09)
+  put(g, cyl(2.1, 1.95, 0.4, 32), '#285c4d', 0, -0.2, 0, 0.09)
   put(g, cone(1.95, 2.4, 9), C.soil, 0, -1.55, 0, 0.09).rotation.x = Math.PI
-  tree(g, -0.7, -0.2, 1.1, '#1f8f6a')
+  pine(g, -0.7, -0.2, 1.1)
   tree(g, 0.6, -0.6, 0.8)
-  flag(g, 0.9, 0.5, 1.7, C.red)
+  pine(g, 0.9, 0.5, 0.7)
+  return { g, y }
+}
+
+// огромная молекула в небе: шестичленное кольцо сахара из тонких светящихся связей
+export function molecule(parent, x, y, z, s = 1, color = '#8fcdf5') {
+  const g = group(parent, x, y, z)
+  g.scale.setScalar(s)
+  const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(0.85), transparent: true, opacity: 0.55, depthWrite: false })
+  const node = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(1.7) })
+  const ring = Array.from({ length: 6 }, (_, i) => V(Math.cos((i / 6) * Math.PI * 2) * 1.6, (i % 2 ? 0.28 : -0.28), Math.sin((i / 6) * Math.PI * 2) * 1.6))
+  const bond = (a, b) => {
+    const d = b.clone().sub(a)
+    const m = new THREE.Mesh(cyl(0.035, 0.035, 1, 8), mat)
+    m.position.copy(a).addScaledVector(d, 0.5)
+    m.scale.y = d.length()
+    m.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize())
+    g.add(m)
+  }
+  const dot = (p, r) => {
+    const m = new THREE.Mesh(ball(0.19, 14, 10), node)
+    m.position.copy(p)
+    m.scale.setScalar(r)
+    g.add(m)
+  }
+  ring.forEach((p, i) => {
+    bond(p, ring[(i + 1) % 6])
+    dot(p, 1)
+    if (i % 2 === 0 || i === 3) {
+      const out = p.clone().multiplyScalar(1.55).add(V(0, i % 4 ? 0.7 : -0.6, 0))
+      bond(p, out)
+      dot(out, 0.62)
+    }
+  })
   return { g, y }
 }
 
@@ -184,16 +219,17 @@ export function waterfall(parent, pond, angle, r) {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
   geo.setIndex(idx)
   const mat = new THREE.ShaderMaterial({
-    side: THREE.DoubleSide, transparent: true, uniforms: { uTime: { value: 0 } },
-    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
-    fragmentShader: `uniform float uTime; varying vec2 vUv;
+    side: THREE.DoubleSide, transparent: true, depthWrite: false, uniforms: { uTime: { value: 0 }, uReveal: revealParts.uniform },
+    vertexShader: `varying vec2 vUv; varying vec3 vRv; void main(){ vUv = uv; vRv = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+    fragmentShader: `uniform float uTime; uniform vec4 uReveal; varying vec2 vUv; varying vec3 vRv;
       void main(){
-        float lane = floor(vUv.x * 7.);
+        ${revealParts.cut}
+        float lane = floor(vUv.x * 11.);
         float s = fract(vUv.y * 3.5 - uTime * 1.3 + fract(lane * .37));
-        vec3 c = mix(vec3(.09,.55,.88), vec3(.75,.93,1.), smoothstep(.55, .8, s));
+        vec3 c = mix(vec3(.07,.34,.62), vec3(.55,.78,.95), smoothstep(.45, .92, s));
+        c += vec3(.12, .62, 1.25) * rvEdge * rvEdge;
         float e = abs(vUv.x - .5) * 2.;
-        c = mix(c, vec3(.03,.02,.07), step(.9, e));
-        gl_FragColor = vec4(c, 1. - smoothstep(.72, 1., vUv.y));
+        gl_FragColor = vec4(c, (1. - smoothstep(.55, 1., vUv.y)) * (1. - smoothstep(.7, 1., e)) * .9);
         #include <colorspace_fragment>
       }`,
   })
@@ -215,7 +251,7 @@ export function bake(root) {
   const groups = new Map()
   const used = []
   root.traverse((o) => {
-    if (!o.isMesh || o.material.map || o.material.isShaderMaterial || o.material.transparent) return
+    if (!o.isMesh || o.isInstancedMesh || o.material.map || o.material.isShaderMaterial || o.material.transparent) return
     const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()
     for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal') g.deleteAttribute(name)
     g.applyMatrix4(inv.clone().multiply(o.matrixWorld))

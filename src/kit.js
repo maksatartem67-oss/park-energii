@@ -4,11 +4,12 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
-export const INK = '#2b2148'
+export const INK = '#1a2038'
+// приглушённая палитра: цвета различаются, но не «конфетные»
 export const C = {
-  red: '#ff5a43', coral: '#ff7d5c', orange: '#ff8a3d', yellow: '#ffd23f', green: '#63cf7a', leaf: '#2fa95f',
-  teal: '#2fb7a8', blue: '#2f4bd8', sky: '#7fd8ff', violet: '#7b5cff', pink: '#ff5f7e', cream: '#fff3dc',
-  white: '#ffffff', soil: '#c98a5b', skin: '#f2b488',
+  red: '#df5a4b', coral: '#e47a62', orange: '#e58a47', yellow: '#efbe4a', green: '#4c9a74', leaf: '#2d7a5c',
+  teal: '#2a9a96', blue: '#3153bd', sky: '#78bfe6', violet: '#6d5bd0', pink: '#d9607f', cream: '#efe6d4',
+  white: '#eef1f8', soil: '#96705a', skin: '#e0ac8a',
 }
 
 export const ease = (k) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2)
@@ -19,19 +20,20 @@ export function rng(seed = 1) {
 }
 
 // ── материалы ──
-const GRAD = new THREE.DataTexture(new Uint8Array([126, 132, 168, 196, 226, 240, 255, 255]), 8, 1, THREE.RedFormat)
+// плавная растяжка света вместо резких мультяшных ступеней
+export const GRAD = new THREE.DataTexture(new Uint8Array([86, 102, 128, 158, 190, 218, 242, 255]), 8, 1, THREE.RedFormat)
 GRAD.minFilter = GRAD.magFilter = THREE.LinearFilter
 GRAD.needsUpdate = true
 
-// тёплый кант по краям и маленький блик делают формы «игрушечными»
+// холодный контровой кант и мягкий блик: объём, как у настоящих макетов
 function shine(m) {
   m.onBeforeCompile = (s) => {
     s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', `{
         vec3 vd = normalize(vViewPosition);
         float rim = pow(1.0 - clamp(dot(vd, normal), 0.0, 1.0), 3.0);
-        outgoingLight += diffuseColor.rgb * rim * 0.4 + vec3(1.0, 0.72, 0.55) * rim * 0.14;
+        outgoingLight += diffuseColor.rgb * rim * 0.3 + vec3(0.32, 0.52, 1.0) * rim * 0.2;
         vec3 hv = normalize(vd + normalize(vec3(-0.5, 0.75, 0.45)));
-        outgoingLight += vec3(0.2) * smoothstep(0.978, 0.992, dot(normal, hv));
+        outgoingLight += vec3(0.9, 0.95, 1.0) * pow(clamp(dot(normal, hv), 0.0, 1.0), 48.0) * 0.2;
       }
       #include <opaque_fragment>`)
   }
@@ -47,9 +49,11 @@ export function toon(color, extra) {
 }
 
 const lines = new Map()
-function lineMat(w) {
+function lineMat(width) {
+  // контур тоньше задуманного в чертежах деталей — только отделяет форму от фона
+  const w = width * 0.42
   if (!lines.has(w)) {
-    const m = new THREE.MeshBasicMaterial({ color: INK, side: THREE.BackSide })
+    const m = new THREE.MeshBasicMaterial({ color: '#0f1428', side: THREE.BackSide })
     m.onBeforeCompile = (s) => {
       s.vertexShader = s.vertexShader.replace('#include <begin_vertex>',
         `#include <begin_vertex>\ntransformed += normalize(normal) * ${w.toFixed(4)};`)
@@ -162,10 +166,45 @@ export function bubble(parent, text, x, y, z, r = 0.4, color = C.sky) {
 }
 
 // ── детали парка ──
+// лужайка и земля с узором: пятна травы сверху, слои породы по бокам
+const grounds = new Map()
+function ground(color, kind) {
+  const key = color + kind
+  if (!grounds.has(key)) {
+    const m = new THREE.MeshToonMaterial({ color, gradientMap: GRAD })
+    const paint = kind === 'lawn'
+      ? `float a = gn(vGround.xz * .5), b = gn(vGround.xz * 1.9), s = gn(vGround.xz * 9.);
+         diffuseColor.rgb *= mix(.8, 1.2, a * .65 + b * .35) * (.94 + .12 * s);
+         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.16, 1.05, .86), smoothstep(.62, .85, gn(vGround.xz * .8 + 9.)));`
+      : `float w = vGround.y * 5.5 + gn(vec2(atan(vGround.x, vGround.z) * 14., vGround.y * 2.)) * 2.2;
+         diffuseColor.rgb *= mix(.78, 1.12, smoothstep(.35, .65, abs(fract(w * .5) - .5) * 2.));
+         diffuseColor.rgb *= .9 + .2 * gn(vec2(atan(vGround.x, vGround.z) * 40., vGround.y * 9.));`
+    m.onBeforeCompile = (s) => {
+      s.vertexShader = 'varying vec3 vGround;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = position;')
+      s.fragmentShader = `varying vec3 vGround;
+        float gh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float gn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
+          return mix(mix(gh(i), gh(i+vec2(1,0)), f.x), mix(gh(i+vec2(0,1)), gh(i+vec2(1,1)), f.x), f.y); }
+        ` + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\n{ ${paint} }`)
+    }
+    m.customProgramCacheKey = () => 'ground' + kind
+    grounds.set(key, m)
+  }
+  return grounds.get(key)
+}
+
 export function island(parent, r, grass = C.green) {
-  put(parent, cyl(r, r - 0.15, 0.55, 96), grass, 0, -0.28, 0, 0.07)
-  put(parent, cyl(r - 0.2, r - 2.4, 1.7, 96), C.soil, 0, -1.4, 0, 0.07)
-  put(parent, cyl(r - 2.6, r - 5.5, 1.3, 64), '#a86d47', 0, -2.9, 0, 0.07)
+  put(parent, cyl(r, r - 0.15, 0.55, 96), ground(grass, 'lawn'), 0, -0.28, 0, 0.07)
+  put(parent, cyl(r - 0.2, r - 2.4, 1.7, 96), ground(C.soil, 'earth'), 0, -1.4, 0, 0.07)
+  put(parent, cyl(r - 2.6, r - 5.5, 1.3, 64), ground('#6b5056', 'earth'), 0, -2.9, 0, 0.07)
+  // трава свешивается через край неровными языками
+  const rand = rng(Math.round(r * 100))
+  const n = Math.round(r * 17)
+  for (let i = 0; i < n; i++) {
+    const a = ((i + rand() * 0.6) / n) * Math.PI * 2
+    const long = rand() > 0.82 ? 1.5 : 0.55 + rand() * 0.5
+    put(parent, ball(0.2, 10, 8), grass, Math.sin(a) * (r - 0.12), -0.3 - long * 0.12, Math.cos(a) * (r - 0.12), 0).scale.set(0.8 + rand() * 0.4, long * 1.3, 0.8)
+  }
 }
 
 export function tree(parent, x, z, s = 1, color = C.leaf) {
@@ -174,6 +213,16 @@ export function tree(parent, x, z, s = 1, color = C.leaf) {
   put(g, cyl(0.1, 0.14, 0.55, 10), '#9a6446', 0, 0.27, 0, 0.03)
   put(g, ball(0.48, 18, 14), color, 0, 0.82, 0, 0.04)
   put(g, ball(0.34, 16, 12), color, 0.04, 1.3, 0, 0.04)
+  put(g, ball(0.24, 12, 10), color, -0.34, 0.95, 0.1, 0.035)
+  put(g, ball(0.22, 12, 10), color, 0.33, 0.72, 0.18, 0.035)
+  return g
+}
+
+export function pine(parent, x, z, s = 1, color = '#1d6655') {
+  const g = group(parent, x, 0, z)
+  g.scale.setScalar(s)
+  put(g, cyl(0.1, 0.13, 0.4, 10), '#6f4f40', 0, 0.2, 0, 0.03)
+  for (const [r, h, y] of [[0.55, 0.75, 0.68], [0.43, 0.66, 1.1], [0.3, 0.56, 1.5]]) put(g, cone(r, h, 12), color, 0, y, 0, 0.038)
   return g
 }
 
@@ -187,23 +236,43 @@ export function flag(parent, x, z, h = 2, color = C.red) {
   return { g, cloth }
 }
 
+// туман: мягкие пятна вместо «ватных» облаков
+let puff
+function puffTex() {
+  if (puff) return puff
+  const c = document.createElement('canvas')
+  c.width = c.height = 256
+  const k = c.getContext('2d')
+  const r = rng(12)
+  for (let i = 0; i < 26; i++) {
+    const x = 128 + (r() - 0.5) * 130, y = 128 + (r() - 0.5) * 46, d = 26 + r() * 40
+    const g = k.createRadialGradient(x, y, 0, x, y, d)
+    g.addColorStop(0, 'rgba(255,255,255,.2)')
+    g.addColorStop(1, 'rgba(255,255,255,0)')
+    k.fillStyle = g
+    k.fillRect(0, 0, 256, 256)
+  }
+  puff = new THREE.CanvasTexture(c)
+  puff.colorSpace = THREE.SRGBColorSpace
+  return puff
+}
 export function cloud(parent, x, y, z, s = 1) {
   const g = group(parent, x, y, z)
   g.scale.setScalar(s)
-  const white = toon(C.white, { emissive: '#666a80' })
-  for (const [dx, dy, r] of [[0, 0, 0.75], [0.75, -0.15, 0.52], [-0.75, -0.18, 0.5], [0.3, 0.38, 0.5]]) {
-    put(g, ball(r, 20, 14), white, dx, dy, 0, 0).castShadow = false
-  }
+  const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex(), color: '#9fb4dc', transparent: true, opacity: 0.5, depthWrite: false }))
+  m.scale.set(5.2, 4.2, 1)
+  g.add(m)
   return g
 }
 
+// парящая капля газа с орбитой
 export function balloon(parent, color, x, y, z, text = 'O₂') {
   const g = group(parent, x, y, z)
-  const b = put(g, ball(0.52), color)
-  b.scale.y = 1.15
-  put(g, cone(0.12, 0.16, 10), color, 0, -0.66, 0, 0.025)
-  tube(g, [V(0, -0.7, 0), V(0.1, -1.1, 0), V(-0.06, -1.5, 0), V(0, -1.9, 0)], 0.015, C.white, { seg: 24, w: 0.015 })
-  label(g, text, 1.05)
+  put(g, ball(0.5), color, 0, 0, 0, 0.03)
+  const orbit = put(g, torus(0.76, 0.018, 64), C.white, 0, 0, 0, 0)
+  orbit.rotation.set(1.25, 0.35, 0)
+  orbit.castShadow = false
+  label(g, text, 1.05, '#ffffff')
   return g
 }
 
@@ -231,8 +300,7 @@ export function person(parent, x, z, shirt, s = 1) {
   limb(g, V(0, 0.55, 0), V(0, 0.82, 0), 0.22, shirt, 0.03)
   for (const dx of [-1, 1]) limb(g, V(dx * 0.22, 0.82, 0), V(dx * 0.4, 0.55, 0), 0.07, C.skin, 0.025)
   put(g, ball(0.24), C.skin, 0, 1.24, 0, 0.03)
-  put(g, ball(0.25, 18, 12), '#3a2c55', 0, 1.34, -0.07, 0.025)
-  for (const dx of [-0.08, 0.08]) put(g, ball(0.035, 8, 6), INK, dx, 1.24, 0.23, 0)
+  put(g, ball(0.25, 18, 12), '#2c2a42', 0, 1.34, -0.07, 0.025)
   return g
 }
 
@@ -256,9 +324,10 @@ export function tweens() {
 }
 
 export function sparks(parent, count = 90) {
-  const cols = [C.yellow, C.red, C.violet, C.teal, C.white]
+  // искры энергии: тёплые и голубые огоньки ярче белого — поэтому светятся
+  const cols = ['#ffc65a', '#ffe3a6', '#6fd6ff', '#bfeaff'].map((c) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(2.4) }))
   const pool = Array.from({ length: count }, (_, i) => {
-    const m = new THREE.Mesh(box(0.14, 0.14, 0.05, 0.02), toon(cols[i % cols.length]))
+    const m = new THREE.Mesh(ball(i % 3 ? 0.055 : 0.085, 8, 6), cols[i % cols.length])
     m.visible = false
     parent.add(m)
     return { m, v: V(), life: 0 }
@@ -280,10 +349,10 @@ export function sparks(parent, count = 90) {
       for (const s of pool) {
         if (s.life <= 0) continue
         s.life -= dt
-        s.v.y -= 9 * dt
+        // разлетаются, тормозят и оседают
+        s.v.multiplyScalar(Math.exp(-dt * 2.2))
+        s.v.y -= 3.2 * dt
         s.m.position.addScaledVector(s.v, dt)
-        s.m.rotation.x += dt * 9
-        s.m.rotation.y += dt * 7
         s.m.scale.setScalar(Math.min(1, s.life * 2))
         if (s.life <= 0) s.m.visible = false
       }

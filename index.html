@@ -13,7 +13,11 @@
 <div id="tags" aria-hidden="true"></div>
 
 <header class="top">
-  <button class="mark" data-go="cover">Парк энергии</button>
+  <div class="corner">
+    <button class="mark" data-go="cover">Парк энергии</button>
+    <button class="snd" data-sound="music" aria-pressed="true" aria-label="Музыка" title="Музыка — клавиша M"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17.5V5.5l10-2v12"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/></svg></button>
+    <button class="snd" data-sound="fx" aria-pressed="true" aria-label="Звуки" title="Звуки — клавиша N"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18.2 6.4a8 8 0 0 1 0 11.2"/></svg></button>
+  </div>
   <nav id="nav" aria-label="Параграфы"></nav>
 </header>
 
@@ -21,12 +25,15 @@
   <p class="kicker">Биология · 10 класс · §40–46</p>
   <h1><span>Парк</span><span>энергии</span></h1>
   <p class="lead">Как клетка превращает кусочек сахара в АТФ — энергию для всего живого.</p>
-  <button class="btn primary big" data-act="start">Открыть парк <b>→</b></button>
+  <div class="start">
+    <button class="btn primary big" data-act="start">Открыть парк <b>→</b></button>
+    <button class="btn big" data-go="igra">Сразу к игре</button>
+  </div>
 </section>
 
 <section class="panel" id="panel" aria-live="polite"></section>
 <div class="readout" id="readout" aria-live="polite"></div>
-<p class="foot">пробел — действие · ← → листать · F — весь экран</p>
+<p class="foot">пробел — действие · ← → листать · F — весь экран<br>M — музыка · N — звуки · I — подробнее · E — эффекты</p>
 <div class="loading" id="loading"><span>Открываем парк…</span></div>
 <script type="module" src="/src/main.js"></script>
 </body>

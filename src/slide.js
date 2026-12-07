@@ -1,18 +1,21 @@
 // Общий слайд. Сцена задаётся одной функцией pose(n, k, t): шаг n, доля перехода k.
 // Всё положение деталей считается из них, поэтому быстрые нажатия и перескоки ничего не ломают.
 import * as THREE from 'three'
-import { V, group, island, tree, sparks, rng, ease, C } from './kit.js'
-import { bush, flowers, fence, rocks, cloudSea, islet, airBalloon, bake } from './scenery.js'
+import { V, group, island, tree, pine, sparks, rng, ease, C } from './kit.js'
+import { bush, flowers, fence, rocks, cloudSea, islet, molecule, bake } from './scenery.js'
+import { dress } from './life.js'
+import { pulse } from './motion.js'
+import { sfx } from './sound.js'
 
 export const PAL = {
-  s40: { top: '#4a9be8', bot: '#ffe0b4', glow: '#fff7d4' },
-  s41: { top: '#2f9fc4', bot: '#d6f5d4', glow: '#f6ffe4' },
-  s42: { top: '#6a6fd8', bot: '#ffc2b0', glow: '#fff0cc' },
-  s43: { top: '#8566d2', bot: '#ffb6a2', glow: '#ffeec6' },
-  s44: { top: '#4a86e0', bot: '#c8f0de', glow: '#fbffe2' },
-  s45: { top: '#4d59c2', bot: '#d4c2ff', glow: '#f7ecff' },
-  s46: { top: '#37398f', bot: '#b59aee', glow: '#dfe9ff' },
-  end: { top: '#5b74dc', bot: '#ffc4a4', glow: '#fff0c8' },
+  s40: { top: '#0c1a3a', bot: '#466b98', glow: '#a8cdf0' },
+  s41: { top: '#08242e', bot: '#33706f', glow: '#a6ddd0' },
+  s42: { top: '#10133a', bot: '#47488c', glow: '#bd93c4' },
+  s43: { top: '#17103a', bot: '#55418a', glow: '#cf92be' },
+  s44: { top: '#0a2040', bot: '#3b7288', glow: '#bfe4d2' },
+  s45: { top: '#131844', bot: '#505898', glow: '#c0bcf2' },
+  s46: { top: '#090c2a', bot: '#3b3f7c', glow: '#9fb2f0' },
+  end: { top: '#0f153c', bot: '#4a4e8c', glow: '#c9a0b8' },
 }
 
 export const clamp01 = (x) => Math.max(0, Math.min(1, x))
@@ -26,7 +29,7 @@ export function hop(obj, from, to, k, h = 1.6) {
 }
 
 // остров с зеленью, облаками под ним и мелочами на горизонте
-export function stage(root, { r = 9.4, seed = 1, grass = C.green, back = true, sides = true, front = true, far = true } = {}) {
+export function stage(root, { r = 9.4, seed = 1, grass = C.green, back = true, sides = true, front = true, far = true, lights = true } = {}) {
   const deco = group(root)
   const rand = rng(seed * 97 + 13)
   island(deco, r, grass)
@@ -37,13 +40,21 @@ export function stage(root, { r = 9.4, seed = 1, grass = C.green, back = true, s
       const a = Math.PI * (0.6 + (i / 8) * 0.8) + (rand() - 0.5) * 0.1
       const [x, z] = put(a, r - 0.9 - rand() * 0.8)
       const s = 0.8 + rand() * 0.5
-      tree(deco, x, z, s, s > 1.05 ? '#1f8f6a' : C.leaf)
+      if (i % 2 === 1) pine(deco, x, z, s * 1.05)
+      else tree(deco, x, z, s, s > 1.05 ? '#1d6655' : C.leaf)
+    }
+    // второй ряд помельче даёт глубину
+    for (let i = 0; i < 8; i++) {
+      const a = Math.PI * (0.64 + (i / 7) * 0.72) + (rand() - 0.5) * 0.12
+      const [x, z] = put(a, r - 0.35 - rand() * 0.3)
+      if (i % 2) pine(deco, x, z, 0.5 + rand() * 0.25)
+      else bush(deco, x, z, 0.6 + rand() * 0.4, i % 4 ? C.leaf : C.green)
     }
   }
   if (sides) {
     for (const side of [-1, 1]) {
       const [x, z] = put(side * 1.62, r - 0.9)
-      tree(deco, x, z, 0.95 + rand() * 0.3, rand() > 0.5 ? '#1f8f6a' : C.leaf)
+      tree(deco, x, z, 0.95 + rand() * 0.3, rand() > 0.5 ? '#1d6655' : C.leaf)
       const [bx, bz] = put(side * 1.28, r - 1)
       bush(deco, bx, bz, 0.8 + rand() * 0.3)
       fence(deco, r - 0.4, side < 0 ? -1.5 : 0.72, side < 0 ? -0.72 : 1.5, 0.13)
@@ -57,17 +68,23 @@ export function stage(root, { r = 9.4, seed = 1, grass = C.green, back = true, s
     }
   }
   bake(deco)
+  const alive = dress(root, r, seed, { lights })
   const sea = cloudSea(root, r + 2.6, -4.4, 14, seed * 5 + 2)
   const floats = []
   if (far) {
     const flip = seed % 2 ? 1 : -1
     // на каждом острове горизонт чуть свой
     if (seed % 3 !== 2) floats.push(islet(root, (10.5 + (seed % 4)) * flip, 5.6 + (seed % 3), -17, 0.55 + (seed % 2) * 0.15))
-    if (seed % 3 !== 0) floats.push(airBalloon(root, -(8 + (seed % 5)) * flip, 6.8 + (seed % 2), -20, 0.78))
+    floats.push(molecule(root, -(9 + (seed % 5)) * flip, 7.4 + (seed % 2), -20, 0.95 + (seed % 3) * 0.12, seed % 2 ? '#8fcdf5' : '#f0c27a'))
   }
   return (t) => {
+    alive(t)
     sea(t)
-    floats.forEach((o, i) => (o.g.position.y = o.y + Math.sin(t * 0.55 + i * 2.4 + seed) * 0.4))
+    floats.forEach((o, i) => {
+      o.g.position.y = o.y + Math.sin(t * 0.55 + i * 2.4 + seed) * 0.4
+      // последняя в списке — молекула: она медленно вращается
+      if (far && i === floats.length - 1) o.g.rotation.set(0.5 + Math.sin(t * 0.21) * 0.25, t * 0.22 + seed, 0.2)
+    })
   }
 }
 
@@ -77,7 +94,14 @@ export function slide(ctx, spec) {
   const { ui } = ctx
   const root = group({ add() {} })
   const fx = sparks(root, 90)
+  // искры на открытом экране звенят
+  const burst = fx.burst
+  fx.burst = (...args) => {
+    if (ctx.is(spec.id)) sfx.spark()
+    burst(...args)
+  }
   const world = stage(root, spec.stage)
+  const wave = pulse(root, (spec.stage?.r ?? 9.4) - 0.4)
   const scene = spec.build({ root, fx, ctx })
   const steps = spec.steps
   const last = steps.length - 1
@@ -101,6 +125,11 @@ export function slide(ctx, spec) {
     k = animate ? 0 : 1
     fx.clear()
     render(animate)
+    if (animate) {
+      wave.fire()
+      ctx.nudge()
+      sfx.step(spec.id, m)
+    }
   }
   const forward = () => (n < last ? set(n + 1, true) : ctx.next())
 
@@ -116,6 +145,7 @@ export function slide(ctx, spec) {
       }
       world(t)
       scene.pose(n, k, t, dt)
+      wave.update(dt)
       fx.update(dt)
     },
   }

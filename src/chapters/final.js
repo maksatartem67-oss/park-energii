@@ -1,10 +1,12 @@
-// Итог §40–46: вся дорога глюкозы, сравнение этапов, тест и задачи.
+// Итог §40–46: вся дорога глюкозы, сравнение этапов, задачи и игра.
 import * as THREE from 'three'
 import { V, C, INK, put, box, ball, cyl, cone, torus, group, sign, label, battery, balloon, flag, sparks, ease, back } from '../kit.js'
 import { slide, stage, prog, span, hop, PAL } from '../slide.js'
 import { drop, atom } from '../parts.js'
 import { ferris, coaster, carousel } from '../park.js'
 import { bake } from '../scenery.js'
+import game from './game.js'
+import { sfx } from '../sound.js'
 
 // ── 1. вся дорога ──
 function route(ctx) {
@@ -118,18 +120,18 @@ function makeBoard() {
   }
 }
 
-// общий остров для таблицы, теста и задач: десять шаров — десять вопросов
+// общий праздничный остров для таблицы и задач
 function hall() {
   const root = group({ add() {} })
   const world = stage(root, { seed: 26, r: 10, front: false })
   const fx = sparks(root, 90)
   const colors = [C.red, C.orange, C.yellow, C.green, C.teal, C.sky, C.violet, C.pink, C.coral, C.yellow]
+  const names = ['АТФ', 'O₂', 'H₂O', 'CO₂', 'АДФ', 'H⁺', 'АТФ', 'e⁻', 'O₂', 'АТФ']
   const balls = colors.map((c, i) => {
-    const g = balloon(root, c, -6.75 + i * 1.5, 2.6, 4.2, String(i + 1))
+    const g = balloon(root, c, -6.75 + i * 1.5, 2.6, 4.2, names[i])
     g.scale.setScalar(0.85)
-    return { g, x: g.position.x, lift: 0, to: 0 }
+    return { g, x: g.position.x }
   })
-  let marks = []
   let party = 0
   const st = {
     root,
@@ -140,11 +142,8 @@ function hall() {
       world(t)
       fx.update(dt)
       balls.forEach((b, i) => {
-        const lift = marks[i] === true ? 1 : 0
-        b.lift += (lift - b.lift) * Math.min(1, dt * 3)
-        b.g.visible = marks[i] !== false
-        b.g.position.set(b.x, 2.2 + b.lift * 1.1 + Math.sin(t * 1.6 + i) * 0.14, 4.2)
-        b.g.rotation.z = Math.sin(t * 1.1 + i * 2) * 0.07
+        b.g.position.set(b.x, 2.2 + Math.sin(t * 1.6 + i) * 0.22, 4.2)
+        b.g.rotation.z = Math.sin(t * 1.1 + i * 2) * 0.09
       })
       if (party > 0) {
         party -= dt
@@ -152,12 +151,7 @@ function hall() {
       }
     },
   }
-  return {
-    st,
-    marks(list) { marks = list },
-    pop(i, good) { fx.burst(V(balls[i].x, good ? 3.4 : 2.4, 4.2), good ? 16 : 28, good ? 4 : 6, 1) },
-    party(sec) { party = sec },
-  }
+  return { st, party(sec) { party = sec } }
 }
 
 const HALL_CAM = { t: V(0, 5.3, 0), dist: 40, az: 0, el: 0.12, phoneFit: 2.15 }
@@ -183,11 +177,12 @@ function compare(ctx, room) {
       ${ROWS.map(([name, , a, b], i) => `<tr class="${i < n ? (i === n - 1 ? 'open new' : 'open') : ''}"><td>${name}</td>${i < n ? `<td>${a}</td><td>${b}</td>` : '<td>?</td><td>?</td>'}</tr>`).join('')}
     </table>`, 'compare')
     ui.html('#cstep', n < ROWS.length ? `<small>Вопрос ${n + 1} из ${ROWS.length}</small><b>${ROWS[n][1]}</b>` : '<small>Итог</small><b>Без кислорода — <b>быстро, но мало</b>. С кислородом — в 18 раз больше АТФ</b>')
-    ui.html('#cnext', n < ROWS.length ? 'Открыть ответ' : 'К тесту →')
+    ui.html('#cnext', n < ROWS.length ? 'Открыть ответ' : 'К задачам →')
   }
   const forward = () => {
     if (n >= ROWS.length) return ctx.next()
     n++
+    sfx.step('sravnenie', n)
     if (n === ROWS.length) room.party(2)
     render()
   }
@@ -201,7 +196,7 @@ function compare(ctx, room) {
         <button class="btn primary" data-act="next" id="cnext"></button>
         <button class="btn" data-act="reset">Сначала</button>
       </div>`,
-    enter() { n = 0; room.marks([]); render() },
+    enter() { n = 0; render() },
     leave() { board.hide() },
     act(name) {
       if (name === 'next') forward()
@@ -211,93 +206,7 @@ function compare(ctx, room) {
   }
 }
 
-// ── 3. тест ──
-// [параграф, вопрос, варианты, номер верного, пояснение]
-const QUIZ = [
-  ['§40', 'Из чего состоит молекула АТФ?', ['аденин, дезоксирибоза, два фосфата', 'аденин, рибоза, три фосфата', 'глюкоза и три фосфата'], 1, 'АТФ — нуклеотид с тремя фосфатами.'],
-  ['§40', 'Где в АТФ запасена энергия?', ['в связях между фосфатами', 'в аденине', 'в рибозе'], 0, 'Это макроэргические связи «~».'],
-  ['§41', 'Где идёт гликолиз?', ['в матриксе митохондрии', 'в ядре', 'в цитоплазме'], 2, 'И кислород ему не нужен.'],
-  ['§41', 'Сколько АТФ в итоге даёт гликолиз одной глюкозы?', ['36', '2', '4'], 1, '4 образуются, но 2 потрачены на старт.'],
-  ['§42', 'Что цикл Кребса передаёт в дыхательную цепь?', ['водород на переносчиках', 'кислород', 'глюкозу'], 0, 'Водород везут НАД·Н и ФАД·Н₂.'],
-  ['§43', 'Что такое катаболизм?', ['синтез сложных веществ', 'выведение веществ из организма', 'расщепление веществ с выделением энергии'], 2, 'Это энергетический обмен.'],
-  ['§44', 'Что происходит на подготовительном этапе?', ['образуется 36 АТФ', 'крупные молекулы распадаются на мелкие', 'работает дыхательная цепь'], 1, 'Белки, углеводы и жиры — до мономеров.'],
-  ['§45', 'Что такое кристы?', ['складки внутренней мембраны', 'поры наружной мембраны', 'кольцевая ДНК'], 0, 'Они увеличивают рабочую площадь.'],
-  ['§46', 'Что проходит через канал АТФ-синтазы?', ['электроны', 'молекулы кислорода', 'ионы водорода H⁺'], 2, 'Их поток даёт энергию для синтеза АТФ.'],
-  ['§46', 'Что будет, если повредить внутреннюю мембрану?', ['АТФ станет вдвое больше', 'АТФ перестанет запасаться, пойдёт тепло', 'остановится только гликолиз'], 1, 'Без целой мембраны разность потенциалов не удержать.'],
-]
-const LETTERS = ['А', 'Б', 'В']
-
-function quiz(ctx, room) {
-  const { ui } = ctx
-  const board = makeBoard()
-  let i = 0
-  let picked = null // выбранный вариант; -1 — ответ показали без выбора
-  let marks = []
-  const score = () => marks.filter((m) => m === true).length
-  function render() {
-    if (i >= QUIZ.length) {
-      board.show(`<div class="result"><small>Тест пройден</small><b>${score()} из ${QUIZ.length}</b><p>${score() >= 8 ? 'Отлично! Парк энергии открыт.' : score() >= 5 ? 'Хорошо. Пару аттракционов стоит пройти ещё раз.' : 'Прокатимся по парку ещё раз?'}</p></div>`, 'quiz')
-    } else {
-      const [par, q, options, right, why] = QUIZ[i]
-      const done = picked !== null
-      board.show(`
-        <small>Вопрос ${i + 1} из ${QUIZ.length} · ${par}</small>
-        <h3>${q}</h3>
-        <div class="opts">${options.map((o, j) => `<button data-act="answer" data-n="${j}" class="${done ? (j === right ? 'good' : j === picked ? 'bad' : 'dim') : ''}"><i>${LETTERS[j]}</i>${o}</button>`).join('')}</div>
-        <p class="why">${done ? why : ' '}</p>`, 'quiz')
-    }
-    ui.html('#qstep', `<small>Счёт класса</small><b>Верно: ${score()} из ${marks.filter((m) => m !== null).length}</b>`)
-    ui.html('#qnext', i >= QUIZ.length ? 'К задачам →' : picked === null ? 'Показать ответ' : i === QUIZ.length - 1 ? 'Результат →' : 'Следующий вопрос →')
-  }
-  function answer(j) {
-    if (i >= QUIZ.length || picked !== null) return
-    const right = QUIZ[i][3]
-    picked = j
-    // если ответ только показали, шар остаётся на месте и в счёт не идёт
-    if (j >= 0) {
-      marks[i] = j === right
-      room.pop(i, j === right)
-    }
-    render()
-  }
-  function forward() {
-    if (i >= QUIZ.length) return ctx.next()
-    if (picked === null) return answer(-1)
-    i++
-    picked = null
-    if (i === QUIZ.length && score() >= 5) room.party(5)
-    render()
-  }
-  function reset() {
-    i = 0
-    picked = null
-    marks = Array(QUIZ.length).fill(null)
-    room.marks(marks)
-    room.party(0)
-    render()
-  }
-  return {
-    id: 'test', tab: 'Тест', st: room.st, cam: HALL_CAM,
-    html: `
-      <h2>Проверим себя</h2>
-      <p>Класс отвечает — нажимаем на вариант.</p>
-      <p class="step" id="qstep"></p>
-      <div class="actions">
-        <button class="btn primary" data-act="next" id="qnext"></button>
-        <button class="btn" data-act="reset">Сначала</button>
-      </div>`,
-    enter: reset,
-    leave() { board.hide() },
-    act(name, el) {
-      if (name === 'answer') answer(Number(el.dataset.n))
-      else if (name === 'next') forward()
-      else reset()
-    },
-    space: forward,
-  }
-}
-
-// ── 4. задачи ──
+// ── 3. задачи ──
 const TASKS = [
   {
     text: 'Образовалось <b>684 молекулы АТФ</b>. Сколько молекул глюкозы расщепилось полностью?',
@@ -321,7 +230,7 @@ function tasks(ctx, room) {
   function render() {
     const task = TASKS[i]
     if (finished) {
-      board.show('<div class="result"><small>Конец маршрута</small><b>Спасибо!</b><p>Глюкоза → АТФ. Вопросы?</p></div>', 'quiz')
+      board.show('<div class="result"><small>Маршрут пройден</small><b>А теперь игра!</b><p>Сколько АТФ ты выжмешь из одной глюкозы?</p></div>', 'quiz')
     } else {
       board.show(`
         <small>Задача ${i + 1} из ${TASKS.length}</small>
@@ -331,13 +240,15 @@ function tasks(ctx, room) {
     ui.html('#tstep', finished
       ? '<small>Финиш</small><b>Мы прошли весь парк: от АТФ до дыхательной цепи</b>'
       : `<small>Решаем вместе</small><b>${n ? `Открыто шагов: ${n} из ${task.lines.length}` : 'Сначала подумайте сами'}</b>`)
-    ui.html('#tnext', finished ? 'В начало парка' : n < task.lines.length ? 'Следующий шаг' : i < TASKS.length - 1 ? 'Следующая задача →' : 'Финиш →')
+    ui.html('#tnext', finished ? 'К игре →' : n < task.lines.length ? 'Следующий шаг' : i < TASKS.length - 1 ? 'Следующая задача →' : 'Финиш →')
   }
   function forward() {
-    if (finished) return ctx.go('cover')
+    if (finished) return ctx.next()
     if (n < TASKS[i].lines.length) n++
     else if (i < TASKS.length - 1) { i++; n = 0 }
     else { finished = true; room.party(8) }
+    if (finished) sfx.win()
+    else sfx.step('zadachi', n)
     render()
   }
   function reset() { i = 0; n = 0; finished = false; room.party(0); render() }
@@ -351,7 +262,7 @@ function tasks(ctx, room) {
         <button class="btn primary" data-act="next" id="tnext"></button>
         <button class="btn" data-act="reset">Сначала</button>
       </div>`,
-    enter() { room.marks([]); reset() },
+    enter: reset,
     leave() { board.hide() },
     act(name) { name === 'next' ? forward() : reset() },
     space: forward,
@@ -360,5 +271,5 @@ function tasks(ctx, room) {
 
 export default function final(ctx) {
   const room = hall()
-  return { id: 'end', nav: 'Тест', short: '', num: 'Итог · §40–46', title: 'Итог и тест', views: [route(ctx), compare(ctx, room), quiz(ctx, room), tasks(ctx, room)] }
+  return { id: 'end', nav: 'Игра', short: '', num: 'Итог · §40–46', title: 'Итог и игра', views: [route(ctx), compare(ctx, room), tasks(ctx, room), game(ctx)] }
 }
